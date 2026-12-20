@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Padok</title>
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main id="ana">
+  <section class="sahne" aria-label="Araba">
+    <img id="araba-resim" alt="">
+    <header>
+      <div class="kimlik">
+        <p id="araba-marka"></p>
+        <h1 id="araba-ad"></h1>
+      </div>
+      <button class="koyu" id="kontrol-ac">Kontroller</button>
+    </header>
+    <dl class="kunye" id="araba-kunye"></dl>
+    <div class="sahne-alt">
+      <button class="koyu buyuk" id="araba-ac">Araba değiştir</button>
+      <div class="kaplama-alani">
+        <p id="kaplama-ad"></p>
+        <div id="kaplamalar" role="radiogroup" aria-label="Renk"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kagit" aria-label="Yarış ayarları">
+    <button class="pist" id="pist-ac">
+      <img id="pist-harita" alt="">
+      <span class="pist-ad" id="pist-ad"></span>
+      <span class="pist-bilgi" id="pist-bilgi"></span>
+      <span class="degistir">Pist değiştir</span>
+    </button>
+
+    <div class="sutun">
+      <div class="secenek" id="mod" role="radiogroup" aria-label="Oturum"></div>
+      <p class="not" id="mod-not"></p>
+      <div id="yaris-ayar">
+        <label class="satir"><span>Tur</span><input type="range" id="tur" min="1" max="30"><output id="tur-o"></output></label>
+        <label class="satir"><span>Rakip</span><input type="range" id="rakip" min="1" max="23"><output id="rakip-o"></output></label>
+        <label class="satir"><span>Rakip gücü</span><input type="range" id="seviye" min="70" max="100"><output id="seviye-o"></output></label>
+        <div class="satir"><span>Rakip arabası</span><div class="secenek ince" id="rakipler" role="radiogroup" aria-label="Rakip arabası"></div></div>
+      </div>
+      <div id="trafik-ayar">
+        <div class="uyari" id="trafik-kurulum" hidden>
+          <p id="trafik-kurulum-yazi"></p>
+          <div class="dugmeler"><button class="acik" id="trafik-kur"></button><button class="acik" id="csp-ac">CSP sayfasını aç</button></div>
+        </div>
+        <label class="satir"><span>Araç</span><input type="range" id="t-arac" min="20" max="160" step="10"><output id="t-arac-o"></output></label>
+        <label class="satir"><span>Akış hızı</span><input type="range" id="t-hiz" min="60" max="140" step="5"><output id="t-hiz-o"></output></label>
+        <label class="satir"><span>Ağır vasıta</span><input type="range" id="t-agir" min="0" max="40"><output id="t-agir-o"></output></label>
+        <label class="satir"><span>Makasçılar</span><input type="range" id="t-makas" min="0" max="40"><output id="t-makas-o"></output></label>
+        <div class="satir"><span>Karşı yön</span><div class="secenek ince" id="t-karsi" role="radiogroup" aria-label="Karşı yön trafiği"></div></div>
+        <p class="alt-baglanti"><button id="cevreyolu" hidden>Padok Çevre Yolu'na geç</button><button id="trafik-kaldir" hidden>Trafik modunu kaldır</button></p>
+      </div>
+    </div>
+
+    <div class="sutun">
+      <label class="satir"><span>Saat</span><input type="range" id="dakika" min="480" max="1080" step="15"><output id="dakika-o"></output></label>
+      <label class="satir"><span>Sıcaklık</span><input type="range" id="sicaklik" min="0" max="36"><output id="sicaklik-o"></output></label>
+      <label class="satir"><span>Hava</span><select id="hava"></select></label>
+      <label class="satir"><span>Zemin</span><select id="zemin">
+        <option value="tozlu">Çok kaygan</option>
+        <option value="yesil">Kaygan</option>
+        <option value="hizli">Tutunan</option>
+        <option value="ideal">En iyi</option>
+      </select></label>
+    </div>
+
+    <button id="sur">Sür</button>
+  </section>
+</main>
+
+<dialog id="garaj" class="koyu-pencere" aria-label="Araba seç">
+  <div class="ust">
+    <input type="search" id="araba-ara" placeholder="Araba veya marka ara" aria-label="Araba ara">
+    <div class="secenek koyu-secenek" id="sinif" role="radiogroup" aria-label="Sınıf"></div>
+    <select id="sirala" aria-label="Sıralama">
+      <option value="marka">Markaya göre</option>
+      <option value="guc">En güçlü önce</option>
+      <option value="agirlik">En hafif önce</option>
+      <option value="yil">En eski önce</option>
+    </select>
+    <button class="koyu kapat">Kapat</button>
+  </div>
+  <div class="izgara arabalar" id="araba-liste"></div>
+</dialog>
+
+<dialog id="pistler" class="kagit-pencere" aria-label="Pist seç">
+  <div class="ust">
+    <h2>Pist seç</h2>
+    <button class="acik kapat">Kapat</button>
+  </div>
+  <div class="izgara haritalar" id="pist-liste"></div>
+</dialog>
+
+<dialog id="kontrol" class="kagit-pencere" aria-label="Kontroller">
+  <div class="ust">
+    <h2>Kontroller</h2>
+    <div class="secenek" id="yontem" role="radiogroup" aria-label="Kontrol yöntemi"></div>
+    <button class="acik kapat">Kapat</button>
+  </div>
+  <p class="uyari" id="yontem-not" hidden></p>
+  <div class="kontrol-govde">
+    <section id="tus-bolum">
+      <h3>Tuşlar</h3>
+      <p class="not">Değiştirmek için tuşa tıkla, sonra yeni tuşa bas. Silmek için Delete, vazgeçmek için Esc.</p>
+      <p class="uyari" id="cakisma" hidden></p>
+      <div id="tuslar"></div>
+    </section>
+    <section>
+      <h3 id="hassas-baslik"></h3>
+      <div id="hassas"></div>
+    </section>
+    <section>
+      <h3>Sürüş yardımları</h3>
+      <div id="yardim"></div>
+    </section>
+  </div>
+</dialog>
+
+<div id="perde" hidden><p id="perde-yazi" role="status"></p></div>
+<div id="bildirim" role="alert" hidden><p id="bildirim-yazi"></p><button class="koyu" id="bildirim-kapat">Tamam</button></div>
+<script src="uygulama.js"></script>
+</body>
+</html>

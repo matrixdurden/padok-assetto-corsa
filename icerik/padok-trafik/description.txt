@@ -1,0 +1,2 @@
+Gidiş-dönüş trafik, şerit değiştiren sürücüler, yakın geçiş ve sollama puanları.
+En iyi sonuç Padok Çevre Yolu'nda alınır; başka pistlerde AI çizgisini kullanır.

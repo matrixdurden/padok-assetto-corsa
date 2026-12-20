@@ -1,0 +1,8 @@
+target/
+gen/
+dagitim/
+__pycache__/
+icerik/padok-trafik/deneme.lua
+icerik/padok-trafik/arabalar/
+icerik/padok-trafik/ses/
+icerik/padok-trafik/filo.lua

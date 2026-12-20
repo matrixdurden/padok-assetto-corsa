@@ -40,6 +40,9 @@ def main(exe_kl, cikti):
     Image.open(os.path.join(KOK, "icerik", "pist-onizleme.jpg")).save(os.path.join(pist, "ui", "preview.png"))
     shutil.copytree(os.path.join(KOK, "icerik", "ppfilters"), os.path.join(ic, "ppfilters"))
     shutil.copy2(os.path.join(KOK, "icerik", "surum.txt"), ic)
+    shutil.copytree(os.path.join(KOK, "icerik", "padok-surus"), os.path.join(ic, "padok-surus"))
+    shutil.copy2(os.path.join(KOK, "kaldir.ps1"), cikti)
+    shutil.copy2(os.path.join(KOK, "LICENSE"), os.path.join(cikti, "LICENSE.txt"))
     for f in ("padok.exe", "WebView2Loader.dll"):
         shutil.copy2(os.path.join(exe_kl, f), os.path.join(cikti, "Padok.exe" if f == "padok.exe" else f))
     shutil.copy2(os.path.join(KOK, "README.md"), cikti) if os.path.exists(os.path.join(KOK, "README.md")) else None

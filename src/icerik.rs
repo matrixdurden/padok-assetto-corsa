@@ -46,7 +46,7 @@ pub struct Hava {
     pub katsayi: f64,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Default)]
 pub struct Icerik {
     pub arabalar: Vec<Araba>,
     pub pistler: Vec<Pist>,

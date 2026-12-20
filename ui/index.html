@@ -14,7 +14,10 @@
         <p id="araba-marka"></p>
         <h1 id="araba-ad"></h1>
       </div>
-      <button class="koyu" id="kontrol-ac">Kontroller</button>
+      <div class="ust-sag">
+        <div class="ust-dugmeler"><button class="koyu" id="grafik-ac">Grafik</button><button class="koyu" id="kontrol-ac">Kontroller</button></div>
+        <button class="surum" id="guncelleme" title="Güncellemeyi şimdi denetle"></button>
+      </div>
     </header>
     <dl class="kunye" id="araba-kunye"></dl>
     <div class="sahne-alt">
@@ -118,6 +121,30 @@
       <h3>Sürüş yardımları</h3>
       <div id="yardim"></div>
     </section>
+  </div>
+</dialog>
+
+<dialog id="grafik" class="kagit-pencere dar" aria-label="Grafik">
+  <div class="ust">
+    <h2>Grafik</h2>
+    <button class="acik kapat">Kapat</button>
+  </div>
+  <div class="grafik-govde">
+    <p class="not" id="kart"></p>
+    <section>
+      <h3>DLSS 5</h3>
+      <p class="not">NVIDIA'nın nöral işlemesi: ışığı ve malzemeleri fotoğraf gibi yeniden çizer. RTX 50 serisi ister ve kare hızını yaklaşık yarıya düşürür.</p>
+      <div class="secenek" id="nr" role="radiogroup" aria-label="DLSS 5"></div>
+    </section>
+    <section>
+      <h3>Ölçekleme</h3>
+      <p class="not">Oyunu daha düşük çözünürlükte çizip DLSS ile büyütür; kare hızı artar. DLSS 5 açıkken kaybı telafi eder.</p>
+      <div class="secenek" id="olcek" role="radiogroup" aria-label="Ölçekleme"></div>
+      <div class="satir" id="kalite-satir"><span>Kalite</span><div class="secenek ince" id="kalite" role="radiogroup" aria-label="DLSS kalitesi"></div></div>
+      <div class="satir" id="preset-satir"><span>Model</span><div class="secenek ince" id="preset" role="radiogroup" aria-label="DLSS modeli"></div></div>
+    </section>
+    <p class="not" id="dlss-dosya"></p>
+    <p class="alt-baglanti"><button id="dlss-ara">DLSS dosyalarını yeniden ara</button></p>
   </div>
 </dialog>
 

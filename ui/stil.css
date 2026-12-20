@@ -164,3 +164,18 @@ dialog[open] { display: flex; flex-direction: column; }
 }
 @media (max-height: 720px) { .kunye { bottom: 92px; } .sahne header { inset-block-start: 18px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Ust sag: dugmeler ve surum */
+.ust-sag { display: flex; flex-direction: column; align-items: end; gap: 8px; }
+.ust-dugmeler { display: flex; gap: 8px; }
+button.surum { background: none; border: 0; padding: 2px 0; font-size: 13px; color: var(--gece-yazi); opacity: .7; }
+button.surum:hover { opacity: 1; text-decoration: underline; }
+button.surum[data-asama=hazir], button.surum[data-asama=indiriliyor] { opacity: 1; }
+
+/* Grafik penceresi */
+dialog.dar { width: min(640px, 92vw); height: auto; max-height: 90vh; }
+.grafik-govde { padding: 22px 32px 32px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+.grafik-govde section { display: flex; flex-direction: column; gap: 10px; }
+.grafik-govde h3 { font-size: 22px; line-height: 1.1; }
+dialog.dar::backdrop { background: rgb(4 6 7 / .6); }
+dialog.dar { border-radius: 6px; margin: auto; height: fit-content; }

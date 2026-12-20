@@ -1,6 +1,6 @@
 [package]
 name = "padok"
-version = "0.1.0"
+version = "1.1.0"
 edition = "2021"
 description = "Assetto Corsa icin sade baslatici"
 
@@ -12,6 +12,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 winreg = "0.55"
+sha2 = "0.11"
 
 [features]
 default = ["custom-protocol"]

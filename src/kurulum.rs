@@ -5,7 +5,7 @@
 //! Belgeler\Assetto Corsa\padok\kurulum.txt dosyasina yazilir; kaldirma yalniz onlari siler.
 //! Custom Shaders Patch dagitilmaz: yoksa resmi sayfasi acilir.
 
-use crate::{trafik, yaris::TRAFIK_MODU};
+use crate::{surus, trafik, yaris::TRAFIK_MODU};
 use serde::Serialize;
 use std::{
     fs, io,
@@ -14,10 +14,12 @@ use std::{
 
 pub const CSP_SAYFASI: &str = "https://acstuff.club/patch";
 const PIST: &str = "padok_cevreyolu";
+const SURUS: &str = "padok-surus";
 
 /// (icerikteki yer, oyundaki yer)
-fn parcalar() -> [(&'static str, PathBuf); 3] {
+fn parcalar() -> [(&'static str, PathBuf); 4] {
     [
+        (SURUS, PathBuf::from(surus::BETIK_YERI)),
         (TRAFIK_MODU, Path::new("extension/lua/new-modes").join(TRAFIK_MODU)),
         (PIST, Path::new("content/tracks").join(PIST)),
         ("ppfilters/padok.ini", PathBuf::from("system/cfg/ppfilters/padok.ini")),
@@ -64,9 +66,9 @@ pub fn durum(oyun: &Path, belgeler: &Path) -> Durum {
     let kurulu = fs::read_to_string(kayit(belgeler))
         .ok()
         .and_then(|m| m.lines().next().map(|s| s.trim_start_matches("surum=").to_string()))
-        .filter(|_| oyun.join(&parcalar()[0].1).join("mode.lua").is_file())
+        .filter(|_| oyun.join(&parcalar()[1].1).join("mode.lua").is_file())
         .unwrap_or_default();
-    let mod_kl = oyun.join(&parcalar()[0].1).join("arabalar");
+    let mod_kl = oyun.join(&parcalar()[1].1).join("arabalar");
     let araba = fs::read_dir(&mod_kl)
         .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().ends_with("_b.kn5")).count())
         .unwrap_or(0);
@@ -100,6 +102,7 @@ pub fn kur(oyun: &Path, belgeler: &Path, ilerleme: &(dyn Fn(&str) + Sync)) -> Re
         ilerleme(match ad {
             PIST => "Çevre yolu pisti kopyalanıyor",
             TRAFIK_MODU => "Trafik modu kopyalanıyor",
+            SURUS => "Sürüş yardımı kopyalanıyor",
             _ => "Görüntü filtresi kopyalanıyor",
         });
         let hedef = oyun.join(&yer);
@@ -111,12 +114,32 @@ pub fn kur(oyun: &Path, belgeler: &Path, ilerleme: &(dyn Fn(&str) + Sync)) -> Re
         liste.push(yer.to_string_lossy().replace('\\', "/"));
     }
     ilerleme("Trafik arabaları senin oyun dosyalarından hazırlanıyor");
-    let n = trafik::hazirla(oyun, &oyun.join(&parcalar()[0].1), &|_, _| {})
+    let n = trafik::hazirla(oyun, &oyun.join(&parcalar()[1].1), &|_, _| {})
         .map_err(|e| format!("Trafik arabaları hazırlanamadı: {e}"))?;
     let kyt = kayit(belgeler);
     fs::create_dir_all(kyt.parent().unwrap()).and_then(|()| fs::write(&kyt, liste.join("\n") + "\n"))
         .map_err(|e| format!("Kurulum kaydı yazılamadı: {e}"))?;
     Ok(n)
+}
+
+/// Yalnız sürüş betiğini kopyalar (trafik modunu kurmadan da klavye sürüşü kullanılabilsin).
+/// Pakettekiyle aynıysa dokunmaz.
+pub fn betik_kur(oyun: &Path) -> Result<(), String> {
+    let k = kaynak().ok_or("Padok'un yanındaki içerik klasörü bulunamadı.")?;
+    if !csp_var(oyun) {
+        return Err("Padok sürüşü için Custom Shaders Patch gerekiyor. Önce onu kur.".into());
+    }
+    let (kay, hedef) = (k.join(SURUS), oyun.join(surus::BETIK_YERI));
+    let ayni = ["assist.lua", "manifest.ini", "settings.ini"]
+        .iter()
+        .all(|d| fs::read(kay.join(d)).ok().is_some_and(|a| fs::read(hedef.join(d)).ok().as_ref() == Some(&a)));
+    if ayni {
+        return Ok(());
+    }
+    if hedef.is_dir() {
+        fs::remove_dir_all(&hedef).map_err(|e| format!("{} silinemedi: {e}", hedef.display()))?;
+    }
+    kopyala(&kay, &hedef).map_err(|e| format!("Sürüş betiği kopyalanamadı: {e}"))
 }
 
 /// Yalniz kurulum kaydinda yazan ve bizim bildigimiz yerleri siler.
@@ -135,6 +158,19 @@ pub fn kaldir(oyun: &Path, belgeler: &Path) -> Result<(), String> {
     fs::remove_file(&kyt).map_err(|e| e.to_string())
 }
 
+/// Padok'un oyuna koyduğu her şeyi siler; kurulum kaydı olmasa da bilinen yerlere bakar.
+pub fn hepsini_kaldir(oyun: &Path, belgeler: &Path) -> Result<(), String> {
+    if kayit(belgeler).is_file() {
+        kaldir(oyun, belgeler)?;
+    }
+    for (_, yer) in parcalar() {
+        let y = oyun.join(&yer);
+        let r = if y.is_dir() { fs::remove_dir_all(&y) } else if y.is_file() { fs::remove_file(&y) } else { Ok(()) };
+        r.map_err(|e| format!("{} silinemedi: {e}", yer.display()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod testler {
     use super::*;
@@ -151,6 +187,8 @@ mod testler {
         fs::create_dir_all(kay.join("padok-trafik")).unwrap();
         fs::create_dir_all(kay.join("padok_cevreyolu/ai")).unwrap();
         fs::create_dir_all(kay.join("ppfilters")).unwrap();
+        fs::create_dir_all(kay.join("padok-surus")).unwrap();
+        fs::write(kay.join("padok-surus/assist.lua"), "--").unwrap();
         fs::write(kay.join("surum.txt"), "1.2.3\n").unwrap();
         fs::write(kay.join("padok-trafik/mode.lua"), "--").unwrap();
         fs::write(kay.join("padok-trafik/katalog.lua"), "return {}").unwrap();
@@ -175,6 +213,7 @@ mod testler {
         assert!(!oyun.join("content/tracks/padok_cevreyolu").exists());
         assert!(!oyun.join("system/cfg/ppfilters/padok.ini").exists());
         assert!(oyun.join("system/cfg/ppfilters/default.ini").is_file());
+        assert!(!oyun.join("extension/lua/mouse-steering/padok_surus").exists());
         assert!(oyun.join("content/tracks/magione").is_dir());
         assert!(oyun.join("extension/lua/new-modes/baska").is_dir());
         assert_eq!(durum(&oyun, &belge).kurulu, "");

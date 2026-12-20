@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dlss;
+mod guncelle;
 mod icerik;
 mod ini;
 mod kurulum;
+mod surus;
 mod trafik;
 mod yaris;
 
@@ -24,7 +27,7 @@ use tauri::{
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 use yaris::{race_ini, Secim, Surucu, Zar};
 
-const PENCERESIZ: u32 = 0x0800_0000;
+pub const PENCERESIZ: u32 = 0x0800_0000;
 
 struct Uygulama {
     oyun: PathBuf,
@@ -32,6 +35,16 @@ struct Uygulama {
     icerik: Mutex<Icerik>,
     /// Ayni anda iki kez baslatmayi engeller.
     calisiyor: Mutex<bool>,
+    guncelleme: Mutex<GuncellemeDurum>,
+}
+
+#[derive(Serialize, Clone, Default)]
+struct GuncellemeDurum {
+    /// bos | denetleniyor | guncel | indiriliyor | hazir | hata
+    asama: String,
+    mesaj: String,
+    surum: String,
+    yeni: String,
 }
 
 impl Uygulama {
@@ -64,12 +77,16 @@ fn atomik_yaz(hedef: &Path, metin: &str) -> std::io::Result<()> {
     fs::rename(&gecici, hedef)
 }
 
-fn steam_klasoru() -> Option<PathBuf> {
+pub fn steam_klasoru() -> Option<PathBuf> {
     let k = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Valve\Steam").ok()?;
     Some(PathBuf::from(k.get_value::<String, _>("SteamPath").ok()?.replace('/', "\\")))
 }
 
 pub fn oyun_klasoru() -> Option<PathBuf> {
+    // Kurulum testleri icin baska bir oyun klasoru verilebilir.
+    if let Some(o) = std::env::var_os("PADOK_OYUN") {
+        return Some(PathBuf::from(o)).filter(|o| o.join("acs.exe").is_file());
+    }
     let steam = steam_klasoru()?;
     let mut kitapliklar = vec![steam.clone()];
     let vdf = metin_oku(&steam.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
@@ -182,7 +199,7 @@ struct Kontroller {
     sayilar: Vec<Sayi>,
 }
 
-fn tus_kodu(metin: &str) -> Option<u32> {
+pub fn tus_kodu(metin: &str) -> Option<u32> {
     let m = metin.trim();
     let kod = match m.strip_prefix("0x").or(m.strip_prefix("0X")) {
         Some(h) => u32::from_str_radix(h, 16).ok()?,
@@ -191,14 +208,37 @@ fn tus_kodu(metin: &str) -> Option<u32> {
     (1..=0xFE).contains(&kod).then_some(kod)
 }
 
+fn surus_dosyalari(u: &Uygulama) -> surus::Dosyalar {
+    surus::Dosyalar {
+        controls: u.ini("controls.ini"),
+        assists: u.ini("assists.ini"),
+        genel: u.ini(surus::GENEL),
+        betik: u.ini(surus::BETIK_AYAR),
+    }
+}
+
+/// Manuel vites ve Padok direksiyonu seçiliyken vites tuşları betiğin ayarındadır.
+fn betik_vites_ayari(u: &Uygulama, bolum: &str, alan: &str) -> Option<&'static str> {
+    if alan != "KEY" {
+        return None;
+    }
+    let ayar = surus::VITES_TUSLARI.iter().find(|(b, _)| *b == bolum)?.1;
+    surus::tuslar_betikte(&surus::oku(&surus_dosyalari(u), &u.oyun)).then_some(ayar)
+}
+
 fn kontrolleri_oku(u: &Uygulama) -> Kontroller {
     let c = u.ini("controls.ini");
     let a = u.ini("assists.ini");
+    let betik = u.ini(surus::BETIK_AYAR);
     Kontroller {
         yontem: c.al("HEADER", "INPUT_METHOD").unwrap_or_else(|| "KEYBOARD".into()),
         tuslar: TUSLAR
             .iter()
             .map(|(b, k)| {
+                if let Some(ayar) = betik_vites_ayari(u, b, k) {
+                    let kod = betik.al("VITES", ayar).and_then(|d| tus_kodu(&d));
+                    return Tus { bolum: (*b).into(), alan: (*k).into(), kod, etiket: String::new() };
+                }
                 let (d, etiket) = c.al_yorumlu(b, k).unwrap_or_default();
                 Tus { bolum: (*b).into(), alan: (*k).into(), kod: tus_kodu(&d), etiket }
             })
@@ -234,6 +274,11 @@ fn tus_yaz(u: State<Uygulama>, bolum: String, alan: String, kod: Option<u32>, et
     if !TUSLAR.contains(&(bolum.as_str(), alan.as_str())) || kod.is_some_and(|k| !(1..=0xFE).contains(&k)) {
         return Err("Bu tuş atanamıyor.".into());
     }
+    if let Some(ayar) = betik_vites_ayari(&u, &bolum, &alan) {
+        let mut b = u.ini(surus::BETIK_AYAR);
+        b.yaz("VITES", ayar, &kod.map_or("-1".into(), |k| k.to_string()));
+        return u.cfg_yaz(surus::BETIK_AYAR, &b.metin());
+    }
     let etiket: String = etiket.chars().filter(|c| !c.is_control() && *c != ';').take(20).collect();
     let mut i = u.ini("controls.ini");
     i.yaz(&bolum, &alan, &kod.map_or("-1".into(), |k| format!("0x{k:02X} ; {etiket}")));
@@ -253,6 +298,154 @@ fn sayi_yaz(u: State<Uygulama>, bolum: String, alan: String, deger: f64) -> Resu
     let mut i = u.ini(dosya);
     i.yaz(&bolum, &alan, &d.to_string());
     u.cfg_yaz(dosya, &i.metin())
+}
+
+// ---- Klavye surusu ----
+
+#[tauri::command]
+fn surus_oku(u: State<Uygulama>) -> surus::Surus {
+    surus::oku(&surus_dosyalari(&u), &u.oyun)
+}
+
+#[tauri::command]
+fn surus_yaz(u: State<Uygulama>, ayar: surus::Surus) -> Result<surus::Surus, String> {
+    if !["padok", "oyun", "fare"].contains(&ayar.direksiyon.as_str()) || !["otomatik", "manuel"].contains(&ayar.vites.as_str()) {
+        return Err("Bilinmeyen sürüş ayarı.".into());
+    }
+    if ayar.direksiyon == "padok" {
+        kurulum::betik_kur(&u.oyun)?;
+    }
+    let mut d = surus_dosyalari(&u);
+    surus::uygula(&mut d, &ayar);
+    u.cfg_yaz("controls.ini", &d.controls.metin())?;
+    u.cfg_yaz("assists.ini", &d.assists.metin())?;
+    u.cfg_yaz(surus::GENEL, &d.genel.metin())?;
+    u.cfg_yaz(surus::BETIK_AYAR, &d.betik.metin())?;
+    Ok(surus::oku(&surus_dosyalari(&u), &u.oyun))
+}
+
+// ---- Grafik: DLSS 5 ----
+
+async fn arkada<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&Uygulama) -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<Uygulama>())).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn dlss_durum(app: AppHandle) -> Result<dlss::Durum, String> {
+    arkada(app, |u| dlss::durum(&u.belgeler, &u.ini(dlss::GRAFIK))).await
+}
+
+/// Bilgisayardaki oyunlarda imzalı DLSS dosyalarını arar ve Padok'un klasörüne kopyalar.
+#[tauri::command]
+async fn dlss_ara(app: AppHandle) -> Result<dlss::Durum, String> {
+    arkada(app, |u| {
+        let (a, b) = dlss::bul();
+        let bulunan: Vec<dlss::Dll> = [a, b].into_iter().flatten().collect();
+        if bulunan.is_empty() {
+            return Err("Bilgisayarda NVIDIA imzalı DLSS dosyası bulunamadı. DLSS 5 destekleyen bir oyun kurulunca (örneğin Steam'de ücretsiz War Thunder) Padok onun dosyalarını kullanabilir.".to_string());
+        }
+        dlss::kopyala(&u.belgeler, &bulunan)?;
+        Ok(dlss::durum(&u.belgeler, &u.ini(dlss::GRAFIK)))
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn dlss_yaz(app: AppHandle, ayar: dlss::Ayar) -> Result<dlss::Durum, String> {
+    arkada(app, move |u| {
+        let (mut d, mut n) = dlss::kopyalar(&u.belgeler);
+        let gerek = (ayar.nr > 0 && n.is_none()) || (ayar.olcek == "dlss" && d.is_none());
+        if gerek {
+            let (a, b) = dlss::bul();
+            dlss::kopyala(&u.belgeler, &[a, b].into_iter().flatten().collect::<Vec<_>>())?;
+            (d, n) = dlss::kopyalar(&u.belgeler);
+        }
+        let mut g = u.ini(dlss::GRAFIK);
+        let mut fx = u.ini(dlss::EXTRA_FX);
+        dlss::uygula(&mut g, &mut fx, &ayar, d.as_ref(), n.as_ref())?;
+        u.cfg_yaz(dlss::GRAFIK, &g.metin())?;
+        u.cfg_yaz(dlss::EXTRA_FX, &fx.metin())?;
+        Ok(dlss::durum(&u.belgeler, &u.ini(dlss::GRAFIK)))
+    })
+    .await?
+}
+
+// ---- Guncelleme ----
+
+#[tauri::command]
+fn guncelleme_durum(u: State<Uygulama>) -> GuncellemeDurum {
+    u.guncelleme.lock().unwrap().clone()
+}
+
+fn guncelleme_bildir(app: &AppHandle, asama: &str, mesaj: &str, yeni: &str) {
+    let u = app.state::<Uygulama>();
+    let mut g = u.guncelleme.lock().unwrap();
+    *g = GuncellemeDurum { asama: asama.into(), mesaj: mesaj.into(), surum: guncelle::SURUM.into(), yeni: yeni.into() };
+    let _ = app.emit("guncelleme", g.clone());
+}
+
+/// Bir kez denetler; yeni sürüm varsa kurar ve oyun kapalıyken yeniden başlatır.
+fn guncelleme_turu(app: &AppHandle) {
+    guncelleme_bildir(app, "denetleniyor", "Güncelleme denetleniyor", "");
+    let yeni = match guncelle::denetle() {
+        Ok(Some(y)) => y,
+        Ok(None) => return guncelleme_bildir(app, "guncel", "Padok güncel", ""),
+        Err(e) => return guncelleme_bildir(app, "hata", &e, ""),
+    };
+    let s = yeni.surum.clone();
+    if let Err(e) = guncelle::indir_ve_kur(&yeni, &|m| guncelleme_bildir(app, "indiriliyor", m, &s)) {
+        return guncelleme_bildir(app, "hata", &e, &s);
+    }
+    guncelleme_bildir(app, "hazir", &format!("Padok {s} kuruldu; oyun kapanınca yeniden açılacak"), &s);
+    // Oyun açıkken ya da açılırken Padok'u kapatma.
+    loop {
+        let calisiyor = *app.state::<Uygulama>().calisiyor.lock().unwrap();
+        if !calisiyor && !islem_var("IMAGENAME eq acs.exe") {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    if guncelle::yeniden_baslat().is_ok() {
+        app.exit(0);
+    }
+}
+
+#[tauri::command]
+fn guncelle_simdi(app: AppHandle, u: State<Uygulama>) {
+    let a = u.guncelleme.lock().unwrap().asama.clone();
+    if ["denetleniyor", "indiriliyor", "hazir"].contains(&a.as_str()) {
+        return;
+    }
+    std::thread::spawn(move || guncelleme_turu(&app));
+}
+
+/// Açılışta: oyundaki Padok içeriği eski sürümdense yeniler, sonra düzenli olarak güncelleme arar.
+fn arka_isler(app: AppHandle) {
+    std::thread::spawn(move || {
+        let u = app.state::<Uygulama>();
+        if !islem_var("IMAGENAME eq acs.exe") {
+            let d = kurulum::durum(&u.oyun, &u.belgeler);
+            if !d.kurulu.is_empty() && d.paket && d.kurulu != d.yeni {
+                bildir(&app, "kurulum", "Padok içeriği yeni sürüme güncelleniyor");
+                match kurulum::kur(&u.oyun, &u.belgeler, &|m| bildir(&app, "kurulum", m)) {
+                    Ok(_) => bildir(&app, "bitti", ""),
+                    Err(e) => bildir(&app, "hata", &format!("İçerik güncellenemedi: {e}")),
+                }
+            }
+            if surus::oku(&surus_dosyalari(&u), &u.oyun).direksiyon == "padok" {
+                let _ = kurulum::betik_kur(&u.oyun);
+            }
+        }
+        let kapali = std::env::var_os("PADOK_GUNCELLEME").is_some_and(|v| v == "0") || cfg!(debug_assertions);
+        if kapali {
+            return guncelleme_bildir(&app, "kapali", "Otomatik güncelleme kapalı", "");
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        loop {
+            guncelleme_turu(&app);
+            std::thread::sleep(Duration::from_secs(6 * 3600));
+        }
+    });
 }
 
 // ---- Secim ve baslatma ----
@@ -500,13 +693,68 @@ fn hata_penceresi(mesaj: &str) {
     unsafe { MessageBoxW(0, m.as_ptr(), b.as_ptr(), 0x10) };
 }
 
+fn belgeler_klasoru() -> PathBuf {
+    if let Some(b) = std::env::var_os("PADOK_BELGELER") {
+        return PathBuf::from(b);
+    }
+    let kisisel = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")
+        .and_then(|k| k.get_value::<String, _>("Personal"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Documents"));
+    kisisel.join("Assetto Corsa")
+}
+
+fn kaldir_hepsi(oyun: PathBuf) -> Result<(), String> {
+    if islem_var("IMAGENAME eq acs.exe") {
+        return Err("Assetto Corsa açıkken kaldırılamaz. Önce oyunu kapat.".into());
+    }
+    let u = Uygulama {
+        oyun,
+        belgeler: belgeler_klasoru(),
+        icerik: Mutex::new(Icerik::default()),
+        calisiyor: Mutex::new(false),
+        guncelleme: Mutex::new(GuncellemeDurum::default()),
+    };
+    let mut d = surus_dosyalari(&u);
+    if u.cfg(surus::GENEL).exists() || u.cfg(surus::BETIK_AYAR).exists() {
+        surus::birak(&mut d, &u.oyun);
+        u.cfg_yaz("controls.ini", &d.controls.metin())?;
+        u.cfg_yaz(surus::GENEL, &d.genel.metin())?;
+    }
+    let mut g = u.ini(dlss::GRAFIK);
+    dlss::birak(&mut g, &u.belgeler);
+    if u.cfg(dlss::GRAFIK).exists() {
+        u.cfg_yaz(dlss::GRAFIK, &g.metin())?;
+    }
+    kurulum::hepsini_kaldir(&u.oyun, &u.belgeler)?;
+    // Ilk yedekler kullanicinin asil ayarlaridir: silinmez.
+    let k = u.kendi();
+    let _ = fs::remove_dir_all(dlss::kopya_klasoru(&u.belgeler));
+    let _ = fs::remove_file(k.join("secim.json"));
+    let _ = fs::remove_file(u.cfg(surus::BETIK_AYAR));
+    Ok(())
+}
+
 fn main() {
     let Some(oyun) = oyun_klasoru() else {
         return hata_penceresi("Assetto Corsa bu bilgisayarda bulunamadı. Steam üzerinden kurulu olduğundan emin ol.");
     };
+    guncelle::temizle();
     // gelistirme ve kurulum betikleri icin: Padok.exe --trafik-hazirla <mod klasoru>
     let mut arg = std::env::args_os().skip(1);
-    if arg.next().is_some_and(|a| a == "--trafik-hazirla") {
+    let ilk = arg.next();
+    if ilk.as_ref().is_some_and(|a| a == "--kaldir") {
+        // kaldir.ps1 cagirir: Padok'un oyuna ve ayarlara koyduklarini geri alir.
+        std::process::exit(match kaldir_hepsi(oyun) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        });
+    }
+    if ilk.is_some_and(|a| a == "--trafik-hazirla") {
         let kod = match arg.next() {
             Some(k) => i32::from(trafik::hazirla(&oyun, Path::new(&k), &|_, _| {}).is_err()),
             None => 2,
@@ -520,7 +768,14 @@ fn main() {
                 None => app.path().document_dir()?.join("Assetto Corsa"),
             };
             let icerik = tara(&oyun);
-            app.manage(Uygulama { oyun, belgeler, icerik: Mutex::new(icerik), calisiyor: Mutex::new(false) });
+            app.manage(Uygulama {
+                oyun,
+                belgeler,
+                icerik: Mutex::new(icerik),
+                calisiyor: Mutex::new(false),
+                guncelleme: Mutex::new(GuncellemeDurum { surum: guncelle::SURUM.into(), ..Default::default() }),
+            });
+            arka_isler(app.handle().clone());
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("ac", |ctx, istek, cevap| {
@@ -542,7 +797,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             yukle, secim_kaydet, sur, kontroller, yontem_yaz, tus_yaz, sayi_yaz, trafik_durum, trafik_kur,
-            trafik_kaldir, csp_sayfasi
+            trafik_kaldir, csp_sayfasi, surus_oku, surus_yaz, dlss_durum, dlss_ara, dlss_yaz, guncelleme_durum,
+            guncelle_simdi
         ])
         .run(tauri::generate_context!());
     if let Err(e) = sonuc {
@@ -578,7 +834,13 @@ mod testler {
         fs::create_dir_all(gecici.join("cfg")).unwrap();
         fs::write(gecici.join("cfg/race.ini"), "[CAR_0]\r\nDRIVER_NAME=Deneme\r\n").unwrap();
         let icerik = tara(&oyun);
-        let u = Uygulama { oyun, belgeler: gecici.clone(), icerik: Mutex::new(icerik), calisiyor: Mutex::new(false) };
+        let u = Uygulama {
+            oyun,
+            belgeler: gecici.clone(),
+            icerik: Mutex::new(icerik),
+            calisiyor: Mutex::new(false),
+            guncelleme: Mutex::new(GuncellemeDurum::default()),
+        };
         let s = Secim { mod_: yaris::Mod::Yaris, ..secimi_oku(&u) };
         yarisi_yaz(&u, &s).unwrap();
         yarisi_yaz(&u, &s).unwrap();

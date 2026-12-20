@@ -325,6 +325,38 @@ window.addEventListener("keydown", (e) => {
   tusAta(dinlenen, kod, kodAdi(kod, e.key.length === 1 ? e.key.toLocaleUpperCase("tr") : e.key));
 }, true);
 
+let sur_;
+async function surusYaz(degisen) {
+  const eski = sur_;
+  sur_ = { ...sur_, ...degisen };
+  kontrolCiz();
+  try {
+    sur_ = await invoke("surus_yaz", { ayar: sur_ });
+    k = await invoke("kontroller");
+  } catch (e) {
+    sur_ = eski;
+    hata(e);
+  }
+  kontrolCiz();
+}
+function surusSecim(ad, alan, secenekler) {
+  if (!sur_) return [];
+  const kap = el("div", { className: "secenek ince" });
+  kap.setAttribute("role", "radiogroup");
+  kap.setAttribute("aria-label", ad);
+  secenek(kap, secenekler, sur_[alan], (d) => surusYaz({ [alan]: d }));
+  return [el("div", { className: "ayar" }, el("span", { textContent: ad }), kap)];
+}
+function surusSurgu(ad, alan, en_az, en_cok, bicim) {
+  if (!sur_) return [];
+  const o = el("output", { textContent: bicim(sur_[alan]) });
+  const g = el("input", { type: "range", min: en_az, max: en_cok, step: (en_cok - en_az) / 100, value: sur_[alan] });
+  g.oninput = () => { o.textContent = bicim(+g.value); doldur(g); };
+  g.onchange = () => surusYaz({ [alan]: +g.value });
+  doldur(g);
+  return [el("label", { className: "ayar" }, el("span", { textContent: ad }), o, g)];
+}
+
 function kontrolCiz() {
   const pad = k.yontem === "X360";
   secenek($("yontem"), [["KEYBOARD", "Klavye"], ["X360", "Gamepad"]], k.yontem, (y) => {
@@ -334,8 +366,9 @@ function kontrolCiz() {
   });
   $("yontem-not").hidden = pad || k.yontem === "KEYBOARD";
   $("yontem-not").textContent = "Oyun şu an direksiyon seti ile ayarlı. Klavye ya da Gamepad seçersen ona geçer; direksiyon kalibrasyonun silinmez.";
-  $("hassas-baslik").textContent = pad ? "Gamepad hassasiyeti" : "Direksiyon hassasiyeti";
-  const fare = deger("KEYBOARD", "MOUSE_STEER")?.deger === 1;
+  $("hassas-baslik").textContent = pad ? "Gamepad hassasiyeti" : "Direksiyon";
+  const fare = sur_?.direksiyon === "fare";
+  const padok = sur_?.direksiyon === "padok";
   $("hassas").replaceChildren(...(pad ? [
     ...ayarSurgu("Direksiyon hızı", "X360", "STEER_SPEED"),
     ...ayarSurgu("Ortada yumuşaklık", "X360", "STEER_GAMMA"),
@@ -343,8 +376,16 @@ function kontrolCiz() {
     ...ayarSurgu("Hızlandıkça sakinleşme", "X360", "SPEED_SENSITIVITY", oran),
     ...ayarSurgu("Titreşim", "X360", "RUMBLE_INTENSITY", oran),
   ] : [
-    ...ayarSecim("Fareyle direksiyon", "KEYBOARD", "MOUSE_STEER", ACIK),
-    ...(fare ? ayarSurgu("Fare hızı", "KEYBOARD", "MOUSE_SPEED") : [
+    ...surusSecim("Yöntem", "direksiyon", [["padok", "Padok"], ["oyun", "Oyunun"], ["fare", "Fare"]]),
+    el("p", { className: "not", textContent: padok
+      ? "Forza gibi: hız arttıkça direksiyon lastiğin tutuş sınırında kalır, araba kayınca ön tekerlekler kendiliğinden karşı yöne döner, gaz ve fren yumuşak gelir."
+      : fare ? "Direksiyon farenin sağa sola hareketiyle döner." : "Assetto Corsa'nın kendi klavye direksiyonu." }),
+    ...(padok ? [
+      ...surusSurgu("Tepki hızı", "hiz", 0.5, 2, oran),
+      ...surusSurgu("Hıza göre sınırlama", "yardim", 0, 1, oran),
+      ...surusSurgu("Karşı direksiyon", "karsi", 0, 1, oran),
+      ...surusSurgu("Çekiş yardımı", "cekis", 0, 1, oran),
+    ] : fare ? ayarSurgu("Fare hızı", "KEYBOARD", "MOUSE_SPEED") : [
       ...ayarSurgu("Dönüş hızı", "KEYBOARD", "STEERING_SPEED"),
       ...ayarSurgu("Ters yöne geçiş hızı", "KEYBOARD", "STEERING_OPPOSITE_DIRECTION_SPEED"),
       ...ayarSurgu("Ortaya dönüş hızı", "KEYBOARD", "STEER_RESET_SPEED"),
@@ -354,7 +395,11 @@ function kontrolCiz() {
     ...ayarSecim("ABS", "ASSISTS", "ABS", UCLU),
     ...ayarSecim("Çekiş kontrolü", "ASSISTS", "TRACTION_CONTROL", UCLU),
     ...ayarSurgu("Savrulma önleme", "ASSISTS", "STABILITY_CONTROL", yuzde),
-    ...ayarSecim("Otomatik vites", "ASSISTS", "AUTO_SHIFTER", ACIK),
+    ...surusSecim("Vites", "vites", [["otomatik", "Otomatik"], ["manuel", "Manuel"]]),
+    ...(sur_?.vites === "manuel" && padok ? [
+      el("p", { className: "not", textContent: "Vites tuşlarıyla (E yükseltir, Q düşürür) vites atarken gaz bir an kesilir; motoru zorlayacak düşürme, devir inince yapılır." }),
+      ...surusSecim("Frene basılı tutunca geri", "geri", [[false, "Kapalı"], [true, "Açık"]]),
+    ] : sur_?.vites === "manuel" ? [el("p", { className: "not", textContent: "Akıllı vites için direksiyonu Padok yap." })] : []),
     ...ayarSecim("Otomatik debriyaj", "ASSISTS", "AUTO_CLUTCH", ACIK),
     ...ayarSecim("Otomatik ara gaz", "ASSISTS", "AUTO_BLIP", ACIK),
     ...ayarSecim("Otomatik fren", "ASSISTS", "AUTO_BRAKE", ACIK),
@@ -365,6 +410,60 @@ function kontrolCiz() {
     ...ayarSecim("Lastikler ısınmış başlasın", "ASSISTS", "TYRE_BLANKETS", ACIK),
   );
   tuslariCiz();
+}
+
+// ---- Grafik ----
+
+let g_;
+const NR = [[0, "Kapalı"], [2, "Tekrarlarda"], [4, "Her zaman"]];
+const KALITE = [[1, "DLAA"], [0.6667, "Kalite"], [0.58, "Dengeli"], [0.5, "Performans"]];
+const PRESET = [[0, "Otomatik"], [11, "K"], [12, "L"], [13, "M"]];
+function grafikCiz() {
+  const a = g_.ayar;
+  $("kart").textContent = g_.ekran_karti
+    ? `Ekran kartı: ${g_.ekran_karti}.` + (g_.rtx50 ? " DLSS 5 destekleniyor." : g_.nvidia ? " DLSS 5 için RTX 50 serisi gerekir; ölçekleme çalışır." : " DLSS için NVIDIA RTX ekran kartı gerekir.")
+    : "";
+  secenek($("nr"), NR.map(([d, y]) => [d, y, d > 0 && !g_.rtx50]), a.nr, (d) => grafikYaz({ nr: d }));
+  secenek($("olcek"), [["kapali", "Kapalı"], ["dlss", "DLSS", !g_.nvidia]], a.olcek, (d) => grafikYaz({ olcek: d }));
+  const kalite = KALITE.reduce((en, x) => Math.abs(x[0] - a.kalite) < Math.abs(en[0] - a.kalite) ? x : en)[0];
+  secenek($("kalite"), KALITE, kalite, (d) => grafikYaz({ kalite: d }));
+  secenek($("preset"), PRESET, a.preset, (d) => grafikYaz({ preset: d }));
+  $("kalite-satir").hidden = $("preset-satir").hidden = a.olcek !== "dlss";
+  const dosya = [g_.dlss, g_.nr].filter(Boolean);
+  $("dlss-dosya").textContent = dosya.length
+    ? "Kullanılan NVIDIA dosyaları: " + dosya.map((d) => `${d.ad} ${d.surum}${d.kaynak ? ` (${d.kaynak})` : ""}`).join(", ") + "."
+    : "DLSS dosyası henüz bulunmadı. Bir seçeneği açınca Padok bilgisayardaki oyunlarda NVIDIA imzalı DLSS dosyalarını arar.";
+}
+async function grafikIs(ad, yazi, args) {
+  $("perde-yazi").textContent = yazi;
+  $("perde").hidden = false;
+  $("grafik").append($("perde"));
+  try {
+    g_ = await invoke(ad, args);
+    grafikCiz();
+  } catch (e) {
+    hata(e);
+  } finally {
+    $("perde").hidden = true;
+    document.body.append($("perde"));
+  }
+}
+function grafikYaz(degisen) {
+  const yeni = { ...g_.ayar, ...degisen };
+  const arama = (yeni.nr > 0 && !g_.nr) || (yeni.olcek === "dlss" && !g_.dlss);
+  grafikIs("dlss_yaz", arama ? "DLSS dosyaları aranıyor" : "Kaydediliyor", { ayar: yeni });
+}
+
+// ---- Guncelleme ----
+
+function guncellemeCiz({ asama, mesaj, surum, yeni }) {
+  const b = $("guncelleme");
+  b.textContent = asama === "indiriliyor" || asama === "hazir" ? mesaj
+    : asama === "hata" ? `Padok ${surum} · güncelleme denetlenemedi`
+    : asama === "denetleniyor" ? `Padok ${surum} · denetleniyor`
+    : asama === "guncel" ? `Padok ${surum} · güncel` : `Padok ${surum}`;
+  b.title = asama === "hata" ? `${mesaj}. Yeniden denemek için tıkla.` : "Güncellemeyi şimdi denetle";
+  b.dataset.asama = asama;
 }
 
 // ---- Baslatma ----
@@ -418,7 +517,7 @@ async function basla() {
     $("pist-liste").querySelector("[aria-current=true]")?.focus();
   };
   $("kontrol-ac").onclick = async () => {
-    try { k = await invoke("kontroller"); } catch (e) { return hata(e); }
+    try { [k, sur_] = await Promise.all([invoke("kontroller"), invoke("surus_oku")]); } catch (e) { return hata(e); }
     kontrolCiz();
     $("kontrol").showModal();
   };
@@ -434,6 +533,15 @@ async function basla() {
     pistCiz();
     kaydet();
   };
+  $("grafik-ac").onclick = () => {
+    $("grafik").showModal();
+    if (g_) grafikCiz();
+    grafikIs("dlss_durum", "Ekran kartı okunuyor");
+  };
+  $("dlss-ara").onclick = () => grafikIs("dlss_ara", "DLSS dosyaları aranıyor");
+  $("guncelleme").onclick = () => invoke("guncelle_simdi").catch(hata);
+  await listen("guncelleme", ({ payload }) => guncellemeCiz(payload));
+  guncellemeCiz(await invoke("guncelleme_durum"));
   trafik = await invoke("trafik_durum");
   oturumCiz();
 }

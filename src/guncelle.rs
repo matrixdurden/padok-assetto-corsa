@@ -106,14 +106,25 @@ pub fn kurulum_klasoru() -> Option<PathBuf> {
 /// Önceki güncellemeden kalan eski dosyaları siler.
 pub fn temizle() {
     let Some(k) = kurulum_klasoru() else { return };
-    if let Ok(d) = fs::read_dir(&k) {
-        for e in d.flatten() {
-            if e.file_name().to_string_lossy().ends_with(".eski") {
-                let _ = fs::remove_file(e.path());
+    // Güncellemeden hemen sonra eski Padok henüz kapanıyor olabilir: bir süre yeniden dene.
+    std::thread::spawn(move || {
+        for _ in 0..30 {
+            let mut kalan = false;
+            if let Ok(d) = fs::read_dir(&k) {
+                for e in d.flatten() {
+                    if e.file_name().to_string_lossy().ends_with(".eski") {
+                        let p = e.path();
+                        let r = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
+                        kalan |= r.is_err();
+                    }
+                }
             }
+            if !kalan {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
-    }
-    let _ = fs::remove_dir_all(k.join("icerik.eski"));
+    });
 }
 
 /// İndirir, doğrular ve dosyaları yerine koyar. Yeniden başlatmayı çağıran yapar.

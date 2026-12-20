@@ -324,9 +324,12 @@ def yol():
         uz = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(np.array(ic), axis=0).T))]) / 4
         serit_ag("beton", "bariyer_dis_{}", [(y * a, h, 1 - u) for (a, h), u in zip(ic, uz)][::y], secim=~TUNEL, uv_yatay=True, uv_boy=6, ters=False)
         serit_ag("metal", "korkuluk_{}", [(y * (d + .36), 1.28, 0), (y * (d + .36), 1.40, .1), (y * (d + .44), 1.40, .2), (y * (d + .44), 1.28, .3), (y * (d + .36), 1.28, .4)][::y], secim=~TUNEL, uv_boy=4)
-        # carpisma duvari
-        serit_ag("beton", "1WALL_" + ("C" if y > 0 else "D") + "{}", [(y * (d + .02), -.3, 0), (y * (d + .02), 1.5, 1)][::-y], cizilir=0, golge=0)
-        serit_ag("beton", "1WALL_" + ("E" if y > 0 else "F") + "{}", [(y * .40, -.3, 0), (y * .34, 1.2, 1)][::y], cizilir=0, golge=0)
+        # carpisma duvarlari: kalin, kapali kesit; yuzler disa (yola) bakar. Tek duzlem ya da
+        # sirt sirta iki yuz arabayi tutmuyor (oyunda denendi). Gorunen bariyerden yuksek.
+        serit_ag("beton", "1WALL_" + ("C" if y > 0 else "D") + "{}", [(y * a, h, u) for a, h, u in
+                 ((d + .02, -.5, 0), (d + .02, 2.6, .5), (d + .6, 2.6, .6), (d + .6, -.5, 1))][::y], cizilir=0, golge=0)
+        serit_ag("beton", "1WALL_" + ("E" if y > 0 else "F") + "{}", [(y * a, h, u) for a, h, u in
+                 ((.05, -.5, 0), (.05, 1.6, .5), (.40, 1.6, .6), (.40, -.5, 1))][::y], cizilir=0, golge=0)
     orta = [(-.40, 0), (-.35, .08), (-.18, .33), (-.10, .95), (.10, .95), (.18, .33), (.35, .08), (.40, 0)]
     serit_ag("beton", "bariyer_orta_{}", [(d, h, 1 - abs(d)) for d, h in orta], uv_yatay=True, uv_boy=6)
     # bariyer reflektorleri
@@ -355,7 +358,8 @@ def kenar():
                     h = (P[i, 1][:, None] - .12) * (1 - a) + h * a
                 h[:, -1] -= .9  # genis arazi aginin altina dal, dikis gorunmesin
                 nk[..., 1] = h
-                agla("zemin", nk, ob, y, "kenar_{}", 14.0)
+                # fiziksel zemin (cim): duvari asan araba bosluga dusmesin
+                agla("zemin", nk, ob, y, "1GRASS_kenar_{}", 14.0)
     # yarma duvarlari + tunel agizlari
     for y in (1, -1):
         for bas in np.arange(0, N, 1):
@@ -784,9 +788,14 @@ AYAR = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ext_config
 
 
 def veri_yaz(kl):
+    # WALL burada TANIMLANMAZ: AC "1WALL..." meshlerini ancak yuzey listesinde eslesmezse
+    # carpisma duvari sayar; KEY=WALL yazilirsa duvar surulebilir zemine donusur, araba icinden gecer.
     yz = []
-    for k, (ad, sur, ek) in enumerate([("YOL", .99, "IS_VALID_TRACK=1\nBLACK_FLAG_TIME=0\nDIRT_ADDITIVE=0"), ("WALL", .6, "IS_VALID_TRACK=0\nBLACK_FLAG_TIME=0\nDIRT_ADDITIVE=0")]):
-        yz.append(f"[SURFACE_{k}]\nKEY={ad}\nFRICTION={sur}\nDAMPING=0\nWAV=\nWAV_PITCH=0\nFF_EFFECT=NULL\n{ek}\nSIN_HEIGHT=0\nSIN_LENGTH=0\nIS_PITLANE=0\nVIBRATION_GAIN=0\nVIBRATION_LENGTH=0\n")
+    for k, (ad, sur, son, ek, sin) in enumerate([
+            ("YOL", .99, 0, "IS_VALID_TRACK=1\nBLACK_FLAG_TIME=0\nDIRT_ADDITIVE=0", (0, 0, 0, 0)),
+            ("GRASS", .6, .1, "IS_VALID_TRACK=0\nBLACK_FLAG_TIME=0\nDIRT_ADDITIVE=1", (.03, .5, .4, .6))]):
+        yz.append(f"[SURFACE_{k}]\nKEY={ad}\nFRICTION={sur}\nDAMPING={son}\nWAV=\nWAV_PITCH=0\nFF_EFFECT=NULL\n{ek}\nSIN_HEIGHT={sin[0]}\nSIN_LENGTH={sin[1]}\nIS_PITLANE=0\n"
+                  f"VIBRATION_GAIN={sin[2]}\nVIBRATION_LENGTH={sin[3]}\n")
     def yaz(a, t):
         os.makedirs(os.path.dirname(f"{kl}/{a}"), exist_ok=True)
         open(f"{kl}/{a}", "w", encoding="utf8", newline="\n").write(t)
